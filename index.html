@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Uteområde — Interaktiv Områdeplan</title>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(180deg, #0f1f0f 0%, #1a2e1a 50%, #0f1a0f 100%);
+            color: #f0ece4;
+            min-height: 100vh;
+        }
+        .header { text-align: center; padding: 1.5rem 1rem 1rem; }
+        .header h1 { font-family: 'Playfair Display', serif; font-size: 2rem; font-weight: 700; color: #e8dcc8; }
+        .header p { font-size: 0.95rem; color: #8aa07a; margin-top: 0.3rem; font-weight: 300; }
+
+        .app { display: flex; gap: 1rem; max-width: 1400px; margin: 0 auto; padding: 0 1rem 2rem; }
+        .map-area { flex: 1; min-width: 0; position: relative; }
+        .map-area svg { width: 100%; height: auto; border-radius: 12px; box-shadow: 0 8px 40px rgba(0,0,0,0.5); display: block; }
+        .map-area.placing svg { cursor: crosshair; }
+
+        .placement-hint {
+            position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+            background: rgba(40,70,30,0.9); border: 1px solid rgba(120,170,90,0.5);
+            padding: 8px 18px; border-radius: 8px; font-size: 0.85rem; color: #c8e8a8;
+            pointer-events: none; display: none; z-index: 10; white-space: nowrap;
+        }
+        .map-area.placing .placement-hint { display: block; }
+
+        /* Panel */
+        .panel {
+            width: 300px; flex-shrink: 0;
+            background: rgba(20, 35, 20, 0.6); border: 1px solid rgba(80,120,60,0.2);
+            border-radius: 12px; padding: 1rem; max-height: 85vh; overflow-y: auto;
+            position: sticky; top: 1rem;
+        }
+        .panel h3 {
+            font-family: 'Playfair Display', serif; font-size: 1rem; color: #c4b89a;
+            margin-bottom: 0.6rem; padding-bottom: 0.4rem; border-bottom: 1px solid rgba(100,140,80,0.15);
+        }
+        .panel-section { margin-bottom: 1.2rem; }
+
+        .add-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+        .add-btn {
+            background: rgba(40,60,40,0.5); border: 1px solid rgba(80,120,70,0.25);
+            border-radius: 8px; padding: 7px 2px 5px; cursor: pointer; text-align: center;
+            color: #b8c0a8; transition: all 0.2s; font-family: inherit;
+        }
+        .add-btn:hover { background: rgba(50,80,50,0.6); border-color: rgba(100,160,90,0.4); color: #d8e0c8; }
+        .add-btn.active { background: rgba(60,100,50,0.7); border-color: #8ac060; color: #e8f0d8; }
+        .add-btn .ico { font-size: 1.3rem; display: block; line-height: 1.2; }
+        .add-btn .lbl { font-size: 0.58rem; display: block; margin-top: 1px; line-height: 1.1; }
+
+        /* Editor */
+        .editor { display: none; }
+        .editor.visible { display: block; }
+        .field { margin-bottom: 0.6rem; }
+        .field label { display: block; font-size: 0.7rem; color: #7a8a6a; margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.5px; }
+        .field input[type="text"], .field input[type="number"] {
+            width: 100%; background: rgba(20,35,20,0.8); border: 1px solid rgba(80,120,60,0.3);
+            border-radius: 6px; padding: 6px 8px; color: #e0d8c8; font-family: inherit; font-size: 0.85rem;
+        }
+        .field input:focus { outline: none; border-color: rgba(120,180,80,0.5); }
+        .input-row { display: flex; gap: 8px; }
+        .input-row .field { flex: 1; }
+        .unit { font-size: 0.75rem; color: #7a8a6a; margin-left: 4px; }
+        .area-display { font-size: 1.1rem; font-weight: 600; color: #a8c898; }
+        .delete-btn {
+            width: 100%; background: rgba(120,40,40,0.4); border: 1px solid rgba(160,60,60,0.3);
+            border-radius: 6px; padding: 7px; color: #d8a0a0; cursor: pointer; font-family: inherit; font-size: 0.8rem;
+            transition: all 0.2s; margin-top: 0.3rem;
+        }
+        .delete-btn:hover { background: rgba(160,40,40,0.5); border-color: rgba(200,60,60,0.5); color: #f0c0c0; }
+
+        .beds-ctrl { display: flex; align-items: center; gap: 10px; }
+        .beds-btn {
+            width: 30px; height: 30px; border-radius: 6px; font-size: 1.2rem;
+            background: rgba(40,60,40,0.6); border: 1px solid rgba(80,120,60,0.3);
+            color: #c8d0b8; cursor: pointer; display: flex; align-items: center; justify-content: center; font-family: inherit;
+        }
+        .beds-btn:hover { background: rgba(60,90,60,0.7); border-color: rgba(100,160,90,0.5); }
+        .beds-count { font-size: 1.2rem; font-weight: 700; color: #a8c898; min-width: 28px; text-align: center; }
+
+        /* Area list */
+        .area-list { max-height: 200px; overflow-y: auto; }
+        .area-row {
+            display: flex; justify-content: space-between; padding: 4px 6px; border-radius: 4px;
+            font-size: 0.8rem; cursor: pointer; transition: background 0.15s;
+        }
+        .area-row:hover { background: rgba(60,90,50,0.3); }
+        .area-row.sel { background: rgba(80,120,60,0.3); }
+        .area-row .name { color: #c8d0b8; }
+        .area-row .val { color: #a8c898; font-weight: 600; }
+
+        .total-section {
+            margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid rgba(100,140,80,0.2);
+        }
+        .total-row { display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 4px; }
+        .total-row .lab { color: #8a9a7a; }
+        .total-row .val { color: #a8c898; font-weight: 600; }
+        .total-row.big .val { color: #c8e8a8; font-size: 1.1rem; font-weight: 700; }
+        .total-row.big .lab { font-size: 0.9rem; color: #b8c8a8; }
+
+        .element { cursor: move; }
+        .element:hover { filter: brightness(1.1); }
+
+        @keyframes flicker {
+            0%, 100% { opacity: 0.75; } 25% { opacity: 1; } 50% { opacity: 0.85; } 75% { opacity: 0.95; }
+        }
+        .fire-anim { animation: flicker 2s ease-in-out infinite; }
+        .fire-anim2 { animation: flicker 1.5s ease-in-out 0.5s infinite; }
+
+        @keyframes twinkle { 0%, 100% { opacity: 0.15; } 50% { opacity: 0.85; } }
+        .fairy { animation: twinkle 3s ease-in-out infinite; }
+
+        /* Laser show */
+        .laser-btn {
+            width: 100%; padding: 10px; border-radius: 8px; font-family: inherit; font-size: 0.9rem; font-weight: 600;
+            background: linear-gradient(135deg, #1a2a3a, #2a1a3a); border: 1px solid rgba(100,60,200,0.3);
+            color: #c0a0ff; cursor: pointer; transition: all 0.3s; letter-spacing: 0.5px;
+        }
+        .laser-btn:hover { background: linear-gradient(135deg, #2a3a4a, #3a2a4a); border-color: rgba(140,80,255,0.5); }
+        @keyframes laserGrad { 0%{background-position:0% 50%} 50%{background-position:100% 50%} 100%{background-position:0% 50%} }
+        .laser-btn.active {
+            background: linear-gradient(135deg, #00ff41, #ff00ff, #00e5ff, #ff1744, #00ff41);
+            background-size: 400% 400%; animation: laserGrad 3s ease infinite;
+            border-color: #ff00ff; color: #fff; text-shadow: 0 0 12px rgba(255,255,255,0.6);
+        }
+        .dancer-section { margin-top: 10px; }
+
+        @media (max-width: 900px) {
+            .app { flex-direction: column; }
+            .panel { width: 100%; max-height: none; position: static; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>Uteområde &mdash; Interaktiv Områdeplan</h1>
+    <p>Dra elementer for å flytte &middot; bruk panelet for å legge til, endre størrelse og slette</p>
+</div>
+
+<div class="app">
+<div class="map-area" id="map-area">
+    <div class="placement-hint" id="hint">Klikk på kartet for å plassere</div>
+    <svg id="svg" viewBox="0 0 1200 900" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+        <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#111e30"/><stop offset="30%" stop-color="#1a2a2a"/>
+            <stop offset="55%" stop-color="#1a3a1a"/><stop offset="100%" stop-color="#0f2a0f"/>
+        </linearGradient>
+        <radialGradient id="clearing" cx="50%" cy="50%">
+            <stop offset="0%" stop-color="#3a6a28"/><stop offset="60%" stop-color="#2a5a1a"/>
+            <stop offset="100%" stop-color="#1a4a12" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="fireGlow">
+            <stop offset="0%" stop-color="#ffd700"/><stop offset="40%" stop-color="#ff8c00" stop-opacity="0.6"/>
+            <stop offset="100%" stop-color="#ff4500" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="fireAmb">
+            <stop offset="0%" stop-color="#ff8c00" stop-opacity="0.12"/>
+            <stop offset="100%" stop-color="#ff4500" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="lakeG">
+            <stop offset="0%" stop-color="#5aa8c8"/><stop offset="100%" stop-color="#3a7898"/>
+        </radialGradient>
+        <filter id="glow"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <filter id="sh"><feDropShadow dx="2" dy="3" stdDeviation="4" flood-color="rgba(0,0,0,0.35)"/></filter>
+        <filter id="laserGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <radialGradient id="laserAmb">
+            <stop offset="0%" stop-color="#ff00ff" stop-opacity="0.35"/><stop offset="40%" stop-color="#7700ff" stop-opacity="0.15"/><stop offset="100%" stop-color="#00ff41" stop-opacity="0"/>
+        </radialGradient>
+    </defs>
+
+    <!-- Static background -->
+    <rect width="1200" height="900" fill="url(#bg)"/>
+    <g opacity="0.55">
+        <circle cx="80" cy="28" r="1" fill="#fff"/><circle cx="200" cy="50" r="1.4" fill="#fff" opacity=".6"/>
+        <circle cx="350" cy="18" r="1" fill="#fff"/><circle cx="500" cy="42" r="1.2" fill="#fff" opacity=".7"/>
+        <circle cx="650" cy="12" r="1" fill="#fff"/><circle cx="780" cy="38" r="1.5" fill="#fff" opacity=".55"/>
+        <circle cx="920" cy="22" r="1" fill="#fff"/><circle cx="1060" cy="48" r="1.3" fill="#fff" opacity=".65"/>
+        <circle cx="140" cy="62" r=".8" fill="#fff" opacity=".4"/><circle cx="560" cy="30" r=".9" fill="#fff"/>
+    </g>
+    <g opacity="0.35">
+        <polygon points="0,200 80,110 180,150 300,75 420,130 540,80 640,135 740,95 840,145 940,90 1060,130 1150,100 1200,160 1200,270 0,270" fill="#2a3848"/>
+        <polygon points="0,230 120,155 250,185 400,115 530,165 660,120 760,175 870,135 980,180 1080,145 1200,195 1200,270 0,270" fill="#1e2e38"/>
+    </g>
+    <ellipse cx="1030" cy="295" rx="115" ry="65" fill="url(#lakeG)" opacity="0.6"/>
+    <ellipse cx="1030" cy="290" rx="70" ry="30" fill="#fff" opacity="0.06"/>
+    <ellipse cx="600" cy="450" rx="320" ry="280" fill="url(#clearing)"/>
+
+    <!-- Trees -->
+    <g>
+        <g transform="translate(90,220) scale(.8)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#173f0a"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(155,202) scale(1)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#1a4a0d"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(220,235) scale(.75)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#205a15"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(275,215) scale(.9)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#1a4a0d"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(880,210) scale(.85)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#1a4a0d"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(960,225) scale(1)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#205a15"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(1040,208) scale(.7)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#173f0a"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(105,290) scale(1)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#1a4a0d"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(130,365) scale(.85)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#205a15"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(95,435) scale(.95)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#173f0a"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(120,510) scale(1.1)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#1a4a0d"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(85,580) scale(.9)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#205a15"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(115,650) scale(1)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#173f0a"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(145,720) scale(.85)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#1a4a0d"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(265,265) scale(.65)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#205a15"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(280,390) scale(.6)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#1a4a0d"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(255,520) scale(.65)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#173f0a"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(910,380) scale(.9)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#1a4a0d"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(935,460) scale(1)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#205a15"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(905,540) scale(.85)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#173f0a"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(930,620) scale(1.05)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#1a4a0d"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(910,695) scale(.9)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#205a15"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(870,250) scale(.6)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#1a4a0d"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(855,430) scale(.6)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#205a15"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(200,745) scale(.85)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#1a4a0d"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(300,730) scale(.95)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#205a15"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(400,755) scale(.8)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#173f0a"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(500,740) scale(1)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#1a4a0d"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(610,760) scale(.85)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#205a15"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(720,738) scale(1)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#173f0a"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(820,755) scale(.9)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#1a4a0d"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(950,742) scale(.85)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#205a15"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(1060,735) scale(.95)"><polygon points="0,-38 -11,-12 -6,-12 -16,6 -8,6 -19,24 19,24 8,6 16,6 6,-12 11,-12" fill="#173f0a"/><rect x="-3" y="24" width="6" height="7" fill="#3d2510" rx="1"/></g>
+        <g transform="translate(190,280) scale(.85)"><ellipse cx="0" cy="-14" rx="13" ry="18" fill="#4a8a2a" opacity=".75"/><rect x="-2" y="0" width="4" height="12" fill="#e0d8c8" rx="2"/></g>
+        <g transform="translate(310,460) scale(.75)"><ellipse cx="0" cy="-14" rx="13" ry="18" fill="#4a8a2a" opacity=".75"/><rect x="-2" y="0" width="4" height="12" fill="#e0d8c8" rx="2"/></g>
+        <g transform="translate(860,510) scale(.8)"><ellipse cx="0" cy="-14" rx="13" ry="18" fill="#4a8a2a" opacity=".75"/><rect x="-2" y="0" width="4" height="12" fill="#e0d8c8" rx="2"/></g>
+        <g transform="translate(340,710) scale(.7)"><ellipse cx="0" cy="-14" rx="13" ry="18" fill="#4a8a2a" opacity=".75"/><rect x="-2" y="0" width="4" height="12" fill="#e0d8c8" rx="2"/></g>
+    </g>
+
+    <!-- Wildflowers & rocks -->
+    <g opacity="0.5">
+        <circle cx="420" cy="415" r="2.5" fill="#d87a8a"/><circle cx="720" cy="500" r="2" fill="#e8a84a"/>
+        <circle cx="380" cy="520" r="2.5" fill="#8a7ad8"/><circle cx="770" cy="380" r="2" fill="#d87a8a"/>
+        <circle cx="500" cy="660" r="2.5" fill="#e8a84a"/><circle cx="680" cy="290" r="2" fill="#8a7ad8"/>
+        <circle cx="340" cy="610" r="2" fill="#d8a87a"/><circle cx="820" cy="580" r="2.5" fill="#d87a8a"/>
+    </g>
+    <g opacity="0.35">
+        <ellipse cx="330" cy="590" rx="10" ry="6" fill="#6a6a5a"/>
+        <ellipse cx="830" cy="470" rx="8" ry="5" fill="#7a7a6a"/>
+        <ellipse cx="450" cy="690" rx="12" ry="7" fill="#6a6a5a"/>
+    </g>
+
+    <!-- Dynamic layers rendered by JS -->
+    <g id="bounds-layer"></g>
+    <g id="elements-layer"></g>
+    <g id="laser-layer"></g>
+    <g id="measure-layer"></g>
+
+    <!-- Compass -->
+    <g transform="translate(1140,810)" font-family="Inter,sans-serif" opacity="0.5">
+        <circle r="18" fill="none" stroke="#8aa07a" stroke-width="1"/>
+        <text y="-7" text-anchor="middle" fill="#8aa07a" font-size="11" font-weight="600">N</text>
+        <polygon points="0,-3 -3,5 3,5" fill="#8aa07a"/>
+    </g>
+    </svg>
+</div>
+
+<!-- Control Panel -->
+<div class="panel">
+    <div class="panel-section">
+        <h3>Legg til element</h3>
+        <div class="add-grid" id="add-grid"></div>
+    </div>
+
+    <div class="panel-section">
+        <h3>Lasershow</h3>
+        <button class="laser-btn" id="laser-toggle">Start Lasershow</button>
+        <div class="dancer-section" id="dancer-section" style="display:none">
+            <div class="field">
+                <label>Dansende aliens &amp; hekser</label>
+                <div class="beds-ctrl">
+                    <button class="beds-btn" id="dancer-minus">&minus;</button>
+                    <span class="beds-count" id="dancer-count">0</span>
+                    <button class="beds-btn" id="dancer-plus">+</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel-section editor" id="editor">
+        <h3>Rediger valgt element</h3>
+        <div class="field">
+            <label>Navn</label>
+            <input type="text" id="ed-name">
+        </div>
+        <div id="ed-circle" style="display:none">
+            <div class="field">
+                <label>Diameter (m)</label>
+                <input type="number" id="ed-diam" step="0.5" min="1">
+            </div>
+        </div>
+        <div id="ed-rect" style="display:none">
+            <div class="input-row">
+                <div class="field">
+                    <label>Bredde (m)</label>
+                    <input type="number" id="ed-w" step="0.5" min="0.5">
+                </div>
+                <div class="field">
+                    <label>Dybde (m)</label>
+                    <input type="number" id="ed-h" step="0.5" min="0.5">
+                </div>
+            </div>
+        </div>
+        <div id="ed-beds" style="display:none">
+            <div class="field">
+                <label>Soveplasser</label>
+                <div class="beds-ctrl">
+                    <button class="beds-btn" id="beds-minus">&minus;</button>
+                    <span class="beds-count" id="beds-count">0</span>
+                    <button class="beds-btn" id="beds-plus">+</button>
+                </div>
+            </div>
+        </div>
+        <div class="field">
+            <label>Areal</label>
+            <span class="area-display" id="ed-area"></span>
+        </div>
+        <button class="delete-btn" id="del-btn">Slett element</button>
+    </div>
+
+    <div class="panel-section">
+        <h3>Arealoversikt</h3>
+        <div class="area-list" id="area-list"></div>
+        <div class="total-section">
+            <div class="total-row"><span class="lab">Sum elementer</span><span class="val" id="t-sum"></span></div>
+            <div class="total-row"><span class="lab">Omsluttende rektangel</span><span class="val" id="t-bbox"></span></div>
+            <div class="total-row big"><span class="lab">Anbefalt areal (inkl. stier)</span><span class="val" id="t-rec"></span></div>
+            <div class="total-row" style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(100,140,80,0.15)"><span class="lab">Totalt soveplasser</span><span class="val" id="t-beds"></span></div>
+        </div>
+    </div>
+</div>
+</div>
+
+<script>
+const S = 26; // px per meter
+const TYPES = {
+    tipi:       { label:'Tipitelt',     shape:'circle', dR:87,  fill:'#dcc8a0', stroke:'#c4aa78', ico:'\u26FA',            canBed:true,  dBeds:4 },
+    tent:       { label:'Telt',         shape:'rect',   dW:78,  dH:91,  fill:'#5a7a4a', stroke:'#4a6a3a', ico:'\uD83C\uDFD5\uFE0F', canBed:true,  dBeds:2 },
+    mat_tent:   { label:'Loungetelt',   shape:'rect',   dW:130, dH:156, fill:'#c8a878', stroke:'#a88858', ico:'\uD83C\uDF7D\uFE0F', canBed:true,  dBeds:0 },
+    laser_tent: { label:'Lasertelt',    shape:'rect',   dW:130, dH:130, fill:'#3a4a5a', stroke:'#4a5a6a', ico:'\u2728',            canBed:false, dBeds:0 },
+    sitting:    { label:'Sitteområde',  shape:'circle', dR:65,  fill:'#7a6a4a', stroke:'#6a5a3a', ico:'\uD83E\uDE91',      canBed:false, dBeds:0 },
+    campervan:  { label:'Campervan',    shape:'rect',   dW:156, dH:65,  fill:'#7a8b9c', stroke:'#6a7b8c', ico:'\uD83D\uDE90',      canBed:true,  dBeds:2 },
+    car:        { label:'Bil',          shape:'rect',   dW:104, dH:52,  fill:'#6a7a8a', stroke:'#5a6a7a', ico:'\uD83D\uDE97',      canBed:false, dBeds:0 },
+    firepit:    { label:'Bålplass',     shape:'circle', dR:22,  fill:'#8a6a4a', stroke:'#7a5a3a', ico:'\uD83D\uDD25',      canBed:false, dBeds:0 },
+};
+
+let elements = [
+    { id:1, type:'tipi',       name:'Tipitelt 1',  x:457, y:314, r:87, beds:4 },
+    { id:2, type:'tipi',       name:'Tipitelt 2',  x:730, y:353, r:87, beds:4 },
+    { id:3, type:'mat_tent',   name:'Mat-telt',    x:600, y:301, w:130, h:156, beds:0 },
+    { id:4, type:'tent',       name:'Lite telt 1', x:405, y:489, w:78,  h:91, beds:2 },
+    { id:5, type:'tent',       name:'Lite telt 2', x:795, y:515, w:78,  h:91, beds:2 },
+    { id:6, type:'laser_tent', name:'Lasertelt',   x:600, y:613, w:130, h:130, beds:0 },
+    { id:7, type:'campervan',  name:'Campervan 1', x:431, y:632, w:156, h:65, beds:2 },
+    { id:8, type:'campervan',  name:'Campervan 2', x:769, y:619, w:156, h:65, beds:2 },
+    { id:9, type:'firepit',    name:'Bålplass',    x:600, y:444, r:22, beds:0 },
+];
+
+let nextId = 100;
+let selectedId = null;
+let placementType = null;
+let drag = null;
+let laserOn = false;
+let dancerCount = 0;
+
+const svg = document.getElementById('svg');
+const elLayer = document.getElementById('elements-layer');
+const boundLayer = document.getElementById('bounds-layer');
+const measureLayer = document.getElementById('measure-layer');
+
+// --- SVG coordinate helper ---
+function svgPt(e) {
+    const p = svg.createSVGPoint();
+    p.x = e.clientX; p.y = e.clientY;
+    return p.matrixTransform(svg.getScreenCTM().inverse());
+}
+
+// --- Area calculations ---
+function getArea(el) {
+    const t = TYPES[el.type];
+    if (t.shape === 'circle') { const rm = el.r / S; return Math.PI * rm * rm; }
+    return (el.w / S) * (el.h / S);
+}
+
+function getBBox() {
+    if (!elements.length) return { x:0, y:0, w:0, h:0, wm:0, hm:0, area:0 };
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (const el of elements) {
+        const t = TYPES[el.type];
+        if (t.shape === 'circle') {
+            x1 = Math.min(x1, el.x - el.r); x2 = Math.max(x2, el.x + el.r);
+            y1 = Math.min(y1, el.y - el.r); y2 = Math.max(y2, el.y + el.r);
+        } else {
+            x1 = Math.min(x1, el.x - el.w/2); x2 = Math.max(x2, el.x + el.w/2);
+            y1 = Math.min(y1, el.y - el.h/2); y2 = Math.max(y2, el.y + el.h/2);
+        }
+    }
+    const wm = (x2-x1)/S, hm = (y2-y1)/S;
+    return { x:x1, y:y1, w:x2-x1, h:y2-y1, wm, hm, area: wm*hm };
+}
+
+// --- Bed helpers ---
+function bedIcon(elId, i) {
+    // Mix of aliens and witches based on a pseudo-random pattern
+    const v = (elId * 7 + i * 13 + i * i) % 5;
+    return v < 3 ? '\uD83D\uDC7D' : '\uD83E\uDDD9'; // 👽 or 🧙
+}
+
+function bedPositions(el, n) {
+    if (n <= 0) return [];
+    const t = TYPES[el.type];
+    const pos = [];
+    if (t.shape === 'circle') {
+        if (n === 1) return [{ x: el.x, y: el.y }];
+        const rr = el.r * (n <= 6 ? 0.5 : 0.45);
+        const inner = n > 6 ? Math.min(3, n - 6) : 0;
+        const outer = n - inner;
+        for (let i = 0; i < outer; i++) {
+            const a = (i / outer) * Math.PI * 2 - Math.PI / 2;
+            pos.push({ x: el.x + rr * Math.cos(a), y: el.y + rr * Math.sin(a) });
+        }
+        for (let i = 0; i < inner; i++) {
+            const a = (i / inner) * Math.PI * 2;
+            pos.push({ x: el.x + rr * 0.4 * Math.cos(a), y: el.y + rr * 0.4 * Math.sin(a) });
+        }
+    } else {
+        const cols = Math.max(1, Math.ceil(Math.sqrt(n * (el.w / Math.max(1, el.h)))));
+        const rows = Math.ceil(n / cols);
+        const px = el.w * 0.18, py = el.h * 0.18;
+        const iw = el.w - px * 2, ih = el.h - py * 2;
+        let idx = 0;
+        for (let r = 0; r < rows && idx < n; r++) {
+            for (let c = 0; c < cols && idx < n; c++) {
+                pos.push({
+                    x: el.x - el.w / 2 + px + (cols > 1 ? c * iw / (cols - 1) : iw / 2),
+                    y: el.y - el.h / 2 + py + (rows > 1 ? r * ih / (rows - 1) : ih / 2)
+                });
+                idx++;
+            }
+        }
+    }
+    return pos;
+}
+
+// --- Rendering ---
+function renderEl(el) {
+    const t = TYPES[el.type];
+    const sel = el.id === selectedId;
+    let p = [];
+
+    // Selection ring
+    if (sel) {
+        if (t.shape === 'circle')
+            p.push(`<circle cx="${el.x}" cy="${el.y}" r="${el.r+6}" fill="none" stroke="#ffd700" stroke-width="2.5" stroke-dasharray="7,5" opacity="0.85"/>`);
+        else
+            p.push(`<rect x="${el.x-el.w/2-6}" y="${el.y-el.h/2-6}" width="${el.w+12}" height="${el.h+12}" rx="10" fill="none" stroke="#ffd700" stroke-width="2.5" stroke-dasharray="7,5" opacity="0.85"/>`);
+    }
+
+    switch (el.type) {
+        case 'tipi': {
+            p.push(`<circle cx="${el.x}" cy="${el.y}" r="${el.r}" fill="${t.fill}" stroke="${t.stroke}" stroke-width="2" filter="url(#sh)" opacity="0.9"/>`);
+            for (let i=0;i<8;i++) { const a=i*Math.PI/4; p.push(`<line x1="${el.x}" y1="${el.y}" x2="${el.x+el.r*Math.sin(a)}" y2="${el.y-el.r*Math.cos(a)}" stroke="#b89860" stroke-width="0.8" opacity="0.3"/>`); }
+            p.push(`<circle cx="${el.x}" cy="${el.y}" r="5" fill="#b89860" opacity="0.5"/>`);
+            break;
+        }
+        case 'mat_tent': {
+            const lx=el.x-el.w/2, ly=el.y-el.h/2;
+            p.push(`<rect x="${lx}" y="${ly}" width="${el.w}" height="${el.h}" rx="8" fill="${t.fill}" stroke="${t.stroke}" stroke-width="2" filter="url(#sh)" opacity="0.92"/>`);
+            p.push(`<rect x="${lx+10}" y="${ly+10}" width="${el.w*0.38}" height="${el.h*0.34}" rx="3" fill="#b06040" opacity="0.22"/>`);
+            p.push(`<rect x="${lx+el.w*0.54}" y="${ly+10}" width="${el.w*0.38}" height="${el.h*0.34}" rx="3" fill="#8b4050" opacity="0.22"/>`);
+            const cols=['#c04040','#d09040','#4070a0','#906040'];
+            for (let i=0;i<Math.min(4,Math.floor(el.w/28));i++) p.push(`<circle cx="${lx+20+i*26}" cy="${ly+28}" r="6" fill="${cols[i%4]}" opacity="0.28"/>`);
+            break;
+        }
+        case 'tent': {
+            const lx=el.x-el.w/2, ly=el.y-el.h/2;
+            p.push(`<rect x="${lx}" y="${ly}" width="${el.w}" height="${el.h}" rx="5" fill="${t.fill}" stroke="${t.stroke}" stroke-width="2" filter="url(#sh)" opacity="0.9"/>`);
+            p.push(`<line x1="${el.x}" y1="${ly}" x2="${el.x}" y2="${ly+el.h}" stroke="${t.stroke}" stroke-width="1.5" opacity="0.35"/>`);
+            break;
+        }
+        case 'laser_tent': {
+            const lx=el.x-el.w/2, ly=el.y-el.h/2;
+            p.push(`<rect x="${lx}" y="${ly}" width="${el.w}" height="${el.h}" rx="6" fill="${t.fill}" stroke="${t.stroke}" stroke-width="2" filter="url(#sh)" opacity="0.9"/>`);
+            p.push(`<line x1="${lx+8}" y1="${ly+8}" x2="${lx+el.w-8}" y2="${ly+el.h-8}" stroke="#5a6a7a" stroke-width="1" opacity="0.22"/>`);
+            p.push(`<line x1="${lx+el.w-8}" y1="${ly+8}" x2="${lx+8}" y2="${ly+el.h-8}" stroke="#5a6a7a" stroke-width="1" opacity="0.22"/>`);
+            const cr=Math.min(el.w,el.h)*0.12;
+            p.push(`<circle cx="${el.x}" cy="${el.y}" r="${cr}" fill="#2a3a4a" stroke="#6a7aff" stroke-width="1.5" opacity="0.5"/>`);
+            break;
+        }
+        case 'sitting': {
+            p.push(`<circle cx="${el.x}" cy="${el.y}" r="${el.r}" fill="${t.fill}" stroke="${t.stroke}" stroke-width="2" filter="url(#sh)" opacity="0.8"/>`);
+            for (let i=0;i<6;i++) { const a=i*Math.PI*2/6-Math.PI/2; const sx=el.x+el.r*0.65*Math.cos(a), sy=el.y+el.r*0.65*Math.sin(a);
+                p.push(`<rect x="${sx-10}" y="${sy-3}" width="20" height="6" rx="3" fill="#5a3a1a" opacity="0.55" transform="rotate(${a*180/Math.PI},${sx},${sy})"/>`); }
+            break;
+        }
+        case 'campervan': {
+            const lx=el.x-el.w/2, ly=el.y-el.h/2;
+            p.push(`<rect x="${lx}" y="${ly}" width="${el.w}" height="${el.h}" rx="10" fill="${t.fill}" stroke="${t.stroke}" stroke-width="2" filter="url(#sh)" opacity="0.9"/>`);
+            const wc=Math.max(1,Math.floor((el.w-50)/26));
+            for (let i=0;i<wc;i++) p.push(`<rect x="${lx+12+i*26}" y="${ly+10}" width="18" height="15" rx="3" fill="#a8c8e8" opacity="0.4"/>`);
+            p.push(`<rect x="${lx+el.w-40}" y="${ly+4}" width="38" height="${el.h-8}" rx="6" fill="${t.stroke}"/>`);
+            p.push(`<rect x="${lx+el.w-34}" y="${ly+10}" width="24" height="15" rx="3" fill="#a8c8e8" opacity="0.45"/>`);
+            break;
+        }
+        case 'car': {
+            const lx=el.x-el.w/2, ly=el.y-el.h/2;
+            p.push(`<rect x="${lx}" y="${ly}" width="${el.w}" height="${el.h}" rx="8" fill="${t.fill}" stroke="${t.stroke}" stroke-width="2" filter="url(#sh)" opacity="0.9"/>`);
+            p.push(`<rect x="${lx+8}" y="${ly+7}" width="${el.w*0.4}" height="${el.h*0.5}" rx="3" fill="#a8c8e8" opacity="0.35"/>`);
+            p.push(`<rect x="${lx+el.w*0.55}" y="${ly+7}" width="${el.w*0.35}" height="${el.h*0.5}" rx="3" fill="#a8c8e8" opacity="0.4"/>`);
+            break;
+        }
+        case 'firepit': {
+            p.push(`<circle cx="${el.x}" cy="${el.y}" r="${el.r*3.5}" fill="url(#fireAmb)" class="fire-anim"/>`);
+            p.push(`<circle cx="${el.x}" cy="${el.y}" r="${el.r}" fill="none" stroke="#8a7a6a" stroke-width="4" opacity="0.6"/>`);
+            for (let i=0;i<4;i++) { const a=i*Math.PI/2+Math.PI/4; const sx=el.x+el.r*1.8*Math.cos(a), sy=el.y+el.r*1.8*Math.sin(a);
+                p.push(`<rect x="${sx-12}" y="${sy-3}" width="24" height="6" rx="3" fill="#5a3a1a" opacity="0.55" transform="rotate(${a*180/Math.PI},${sx},${sy})"/>`); }
+            p.push(`<circle cx="${el.x}" cy="${el.y}" r="${el.r*0.7}" fill="url(#fireGlow)" filter="url(#glow)" class="fire-anim"/>`);
+            p.push(`<ellipse cx="${el.x-2}" cy="${el.y-2}" rx="${el.r*0.35}" ry="${el.r*0.45}" fill="#ff6a00" opacity="0.7" class="fire-anim"/>`);
+            p.push(`<ellipse cx="${el.x+2}" cy="${el.y+1}" rx="${el.r*0.25}" ry="${el.r*0.35}" fill="#ffa030" opacity="0.6" class="fire-anim2"/>`);
+            break;
+        }
+    }
+
+    // Bed icons (aliens & witches)
+    if (el.beds > 0 && t.canBed) {
+        const bpos = bedPositions(el, el.beds);
+        const area = t.shape === 'circle' ? Math.PI * el.r * el.r : el.w * el.h;
+        const fs = Math.min(22, Math.max(11, Math.sqrt(area / Math.max(1, el.beds)) * 0.55));
+        bpos.forEach((bp, i) => {
+            const icon = bedIcon(el.id, i);
+            const rot = ((el.id * 3 + i * 11) % 40) - 20;
+            p.push(`<text x="${bp.x}" y="${bp.y}" text-anchor="middle" dominant-baseline="central" font-size="${fs.toFixed(1)}" transform="rotate(${rot},${bp.x},${bp.y})" style="pointer-events:none">${icon}</text>`);
+        });
+    }
+
+    // Label
+    const ly = t.shape==='circle' ? el.y+el.r+15 : el.y+el.h/2+15;
+    const am = getArea(el).toFixed(0);
+    const bedTxt = (el.beds > 0 && t.canBed) ? ` \u00B7 ${el.beds}\uD83D\uDC7D` : '';
+    const subLine = am + ' m\u00B2' + bedTxt;
+    const lw = Math.max(el.name.length * 6.5 + 18, subLine.length * 5.5 + 14, 70);
+    p.push(`<rect x="${el.x-lw/2}" y="${ly-9}" width="${lw}" height="28" rx="5" fill="rgba(12,22,12,0.82)"/>`);
+    p.push(`<text x="${el.x}" y="${ly+3}" text-anchor="middle" fill="#e8dcc8" font-size="10" font-weight="600" font-family="Inter,sans-serif">${el.name}</text>`);
+    p.push(`<text x="${el.x}" y="${ly+15}" text-anchor="middle" fill="#a8b898" font-size="8.5" font-family="Inter,sans-serif">${subLine}</text>`);
+
+    return `<g class="element" data-id="${el.id}">${p.join('')}</g>`;
+}
+
+// --- Laser show ---
+function renderLaserShow() {
+    const layer = document.getElementById('laser-layer');
+    const el = elements.find(e => e.type === 'laser_tent');
+    if (!laserOn || !el) { layer.innerHTML = ''; return; }
+
+    const cx = el.x, cy = el.y;
+    const C = ['#00ff41','#ff00ff','#00e5ff','#ff1744','#b388ff','#ffea00','#00ffaa','#ff6600'];
+    let s = '';
+
+    // Color wash
+    s += `<circle cx="${cx}" cy="${cy}" r="280" opacity="0.04"><animate attributeName="fill" values="#ff00ff;#00ff41;#00e5ff;#ff00ff" dur="4s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.02;0.07;0.02" dur="2.5s" repeatCount="indefinite"/></circle>`;
+
+    // Center glow
+    s += `<circle cx="${cx}" cy="${cy}" r="45" fill="url(#laserAmb)" opacity="0.7"><animate attributeName="r" values="35;60;35" dur="1.8s" repeatCount="indefinite"/></circle>`;
+
+    function bm(a, l, c, w) {
+        const r = a * Math.PI / 180;
+        return `<line x1="0" y1="0" x2="${(l*Math.sin(r)).toFixed(0)}" y2="${(-l*Math.cos(r)).toFixed(0)}" stroke="${c}" stroke-width="${w}" opacity="0.45" filter="url(#laserGlow)" stroke-linecap="round"/>`;
+    }
+
+    // Set 1: slow spin (12s)
+    s += `<g transform="translate(${cx},${cy})"><g><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="12s" repeatCount="indefinite"/>`;
+    for (let i=0;i<6;i++) s += bm(i*60, 350+(i%3)*70, C[i%8], 1.5);
+    s += `</g></g>`;
+
+    // Set 2: counter-spin (7s)
+    s += `<g transform="translate(${cx},${cy})"><g><animateTransform attributeName="transform" type="rotate" from="360" to="0" dur="7s" repeatCount="indefinite"/>`;
+    for (let i=0;i<5;i++) s += bm(i*72+15, 240+(i%3)*50, C[(i+3)%8], 2);
+    s += `</g></g>`;
+
+    // Set 3: fast spin (3.5s)
+    s += `<g transform="translate(${cx},${cy})"><g><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="3.5s" repeatCount="indefinite"/>`;
+    for (let i=0;i<4;i++) s += bm(i*90+20, 160+(i%2)*50, C[(i+5)%8], 2.5);
+    s += `</g></g>`;
+
+    // Pulsing star beams
+    s += `<g transform="translate(${cx},${cy})" opacity="0.3"><animate attributeName="opacity" values="0.15;0.5;0.15" dur="1.5s" repeatCount="indefinite"/>`;
+    for (let i=0;i<8;i++) { const r=i*45*Math.PI/180; s += `<line x1="0" y1="0" x2="${(110*Math.sin(r)).toFixed(0)}" y2="${(-110*Math.cos(r)).toFixed(0)}" stroke="#fff" stroke-width="1" stroke-linecap="round"/>`; }
+    s += `</g>`;
+
+    // Sparkles across the camp
+    for (let i=0;i<25;i++) {
+        const sx=300+((i*47+13)%620), sy=200+((i*31+7)%500), sr=1.2+(i%3)*0.8;
+        const sc=C[i%8], sd=(0.3+(i%7)*0.12).toFixed(2), sb=(i*0.17).toFixed(2);
+        s += `<circle cx="${sx}" cy="${sy}" r="${sr}" fill="${sc}" opacity="0"><animate attributeName="opacity" values="0;0.8;0" dur="${sd}s" begin="${sb}s" repeatCount="indefinite"/></circle>`;
+    }
+
+    // Dancers inside the tent
+    if (dancerCount > 0) {
+        const hw = (el.w || el.r*2) * 0.35, hh = (el.h || el.r*2) * 0.35;
+        for (let i=0; i<dancerCount; i++) {
+            const cols = Math.max(1, Math.ceil(Math.sqrt(dancerCount * (el.w||el.r*2) / Math.max(1, el.h||el.r*2))));
+            const rows = Math.ceil(dancerCount / cols);
+            const col = i % cols, row = Math.floor(i / cols);
+            const dx = cx - hw + (cols>1 ? col * hw*2/(cols-1) : 0);
+            const dy = cy - hh + (rows>1 ? row * hh*2/(rows-1) : 0);
+            const icon = (i%3===0) ? '\uD83E\uDDD9' : '\uD83D\uDC7D';
+            const bH = 8+(i%5)*3, durB=(0.6+(i%4)*0.2).toFixed(2), durW=(0.45+(i%3)*0.18).toFixed(2), wW=2+(i%3)*2;
+            const area = (el.w||el.r*2) * (el.h||el.r*2);
+            const fs = Math.min(24, Math.max(13, Math.sqrt(area / Math.max(1, dancerCount)) * 0.5));
+            s += `<text x="${dx.toFixed(1)}" y="${dy.toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-size="${fs.toFixed(0)}" style="pointer-events:none">`;
+            s += `<animate attributeName="y" values="${dy};${dy-bH};${dy};${dy-bH*0.6};${dy}" dur="${durB}s" repeatCount="indefinite"/>`;
+            s += `<animate attributeName="x" values="${dx};${dx-wW};${dx+wW};${dx-wW*0.5};${dx}" dur="${durW}s" repeatCount="indefinite"/>`;
+            s += `${icon}</text>`;
+        }
+    }
+
+    layer.innerHTML = s;
+}
+
+function renderAll() {
+    elLayer.innerHTML = elements.map(renderEl).join('');
+
+    // Bounding box
+    if (elements.length > 1) {
+        const bb = getBBox();
+        const pad = 20;
+        boundLayer.innerHTML = `<rect x="${bb.x-pad}" y="${bb.y-pad}" width="${bb.w+pad*2}" height="${bb.h+pad*2}" rx="12" fill="none" stroke="#5a7a4a" stroke-width="1" stroke-dasharray="8,6" opacity="0.25"/>`;
+    } else { boundLayer.innerHTML = ''; }
+
+    // Measurements
+    if (elements.length) {
+        const bb = getBBox();
+        const pad = 20;
+        const x1=bb.x-pad, y1=bb.y-pad, x2=bb.x+bb.w+pad, y2=bb.y+bb.h+pad;
+        const wLabel = bb.wm.toFixed(1)+' m', hLabel = bb.hm.toFixed(1)+' m';
+        measureLayer.innerHTML = `
+            <g font-family="Inter,sans-serif">
+                <line x1="${x1}" y1="${y2+18}" x2="${x2}" y2="${y2+18}" stroke="#7a9a6a" stroke-width="1" opacity="0.5"/>
+                <line x1="${x1}" y1="${y2+12}" x2="${x1}" y2="${y2+24}" stroke="#7a9a6a" stroke-width="1" opacity="0.5"/>
+                <line x1="${x2}" y1="${y2+12}" x2="${x2}" y2="${y2+24}" stroke="#7a9a6a" stroke-width="1" opacity="0.5"/>
+                <rect x="${(x1+x2)/2-30}" y="${y2+9}" width="60" height="17" rx="3" fill="rgba(12,22,12,0.7)"/>
+                <text x="${(x1+x2)/2}" y="${y2+22}" text-anchor="middle" fill="#7a9a6a" font-size="10">${wLabel}</text>
+                <line x1="${x2+18}" y1="${y1}" x2="${x2+18}" y2="${y2}" stroke="#7a9a6a" stroke-width="1" opacity="0.5"/>
+                <line x1="${x2+12}" y1="${y1}" x2="${x2+24}" y2="${y1}" stroke="#7a9a6a" stroke-width="1" opacity="0.5"/>
+                <line x1="${x2+12}" y1="${y2}" x2="${x2+24}" y2="${y2}" stroke="#7a9a6a" stroke-width="1" opacity="0.5"/>
+                <rect x="${x2+10}" y="${(y1+y2)/2-8}" width="60" height="17" rx="3" fill="rgba(12,22,12,0.7)"/>
+                <text x="${x2+40}" y="${(y1+y2)/2+5}" text-anchor="middle" fill="#7a9a6a" font-size="10">${hLabel}</text>
+            </g>`;
+    } else { measureLayer.innerHTML = ''; }
+
+    renderLaserShow();
+    updatePanel();
+}
+
+// --- Panel ---
+function updatePanel() {
+    // Area list
+    const list = document.getElementById('area-list');
+    list.innerHTML = elements.map(el =>
+        `<div class="area-row${el.id===selectedId?' sel':''}" data-id="${el.id}"><span class="name">${el.name}</span><span class="val">${getArea(el).toFixed(0)} m\u00B2</span></div>`
+    ).join('');
+    list.querySelectorAll('.area-row').forEach(row => row.addEventListener('click', () => selectEl(+row.dataset.id)));
+
+    // Totals
+    const sum = elements.reduce((s,el) => s + getArea(el), 0);
+    const bb = getBBox();
+    const rec = bb.area * 1.35;
+    document.getElementById('t-sum').textContent = sum.toFixed(0) + ' m\u00B2';
+    document.getElementById('t-bbox').textContent = elements.length ? `${bb.wm.toFixed(1)} \u00D7 ${bb.hm.toFixed(1)} m` : '\u2014';
+    document.getElementById('t-rec').textContent = elements.length ? `~${Math.ceil(rec/5)*5} m\u00B2` : '\u2014';
+
+    const totalBeds = elements.reduce((s, el) => s + (el.beds || 0), 0);
+    document.getElementById('t-beds').textContent = totalBeds > 0 ? totalBeds + ' (👽🧙)' : '0';
+
+    // Editor
+    const ed = document.getElementById('editor');
+    const el = elements.find(e => e.id === selectedId);
+    if (!el) { ed.classList.remove('visible'); return; }
+    ed.classList.add('visible');
+    const t = TYPES[el.type];
+
+    document.getElementById('ed-name').value = el.name;
+    document.getElementById('ed-area').textContent = getArea(el).toFixed(1) + ' m\u00B2';
+
+    if (t.shape === 'circle') {
+        document.getElementById('ed-circle').style.display = '';
+        document.getElementById('ed-rect').style.display = 'none';
+        document.getElementById('ed-diam').value = (el.r*2/S).toFixed(1);
+    } else {
+        document.getElementById('ed-circle').style.display = 'none';
+        document.getElementById('ed-rect').style.display = '';
+        document.getElementById('ed-w').value = (el.w/S).toFixed(1);
+        document.getElementById('ed-h').value = (el.h/S).toFixed(1);
+    }
+
+    const bedsDiv = document.getElementById('ed-beds');
+    if (t.canBed) {
+        bedsDiv.style.display = '';
+        document.getElementById('beds-count').textContent = el.beds || 0;
+    } else {
+        bedsDiv.style.display = 'none';
+    }
+}
+
+// --- Selection ---
+function selectEl(id) {
+    selectedId = id;
+    renderAll();
+}
+
+// --- Add buttons ---
+(function buildAddGrid() {
+    const grid = document.getElementById('add-grid');
+    for (const [key, t] of Object.entries(TYPES)) {
+        const btn = document.createElement('button');
+        btn.className = 'add-btn';
+        btn.dataset.type = key;
+        btn.innerHTML = `<span class="ico">${t.ico}</span><span class="lbl">${t.label}</span>`;
+        btn.addEventListener('click', () => togglePlacement(key));
+        grid.appendChild(btn);
+    }
+})();
+
+function togglePlacement(type) {
+    if (placementType === type) { placementType = null; }
+    else { placementType = type; selectedId = null; }
+    document.querySelectorAll('.add-btn').forEach(b => b.classList.toggle('active', b.dataset.type === placementType));
+    document.getElementById('map-area').classList.toggle('placing', !!placementType);
+    renderAll();
+}
+
+// --- Placement ---
+function placeElement(pt) {
+    const t = TYPES[placementType];
+    const el = { id: nextId++, type: placementType, name: t.label + ' ' + elements.filter(e => e.type === placementType).length, x: pt.x, y: pt.y };
+    if (t.shape === 'circle') el.r = t.dR;
+    else { el.w = t.dW; el.h = t.dH; }
+    el.beds = t.dBeds || 0;
+    elements.push(el);
+    placementType = null;
+    document.querySelectorAll('.add-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('map-area').classList.remove('placing');
+    selectedId = el.id;
+    renderAll();
+}
+
+// --- Drag ---
+svg.addEventListener('mousedown', onDown);
+svg.addEventListener('touchstart', e => { e.preventDefault(); onDown(e.touches[0], true); }, { passive: false });
+document.addEventListener('mousemove', onMove);
+document.addEventListener('touchmove', e => { onMove(e.touches[0]); }, { passive: false });
+document.addEventListener('mouseup', onUp);
+document.addEventListener('touchend', onUp);
+
+function onDown(e, touch) {
+    const pt = svgPt(e);
+    if (placementType) { placeElement(pt); return; }
+    const hit = e.target && e.target.closest ? e.target.closest('.element') : null;
+    if (hit) {
+        const id = +hit.dataset.id;
+        selectEl(id);
+        const el = elements.find(e => e.id === id);
+        drag = { id, sx: pt.x, sy: pt.y, ox: el.x, oy: el.y };
+    } else {
+        selectEl(null);
+    }
+}
+
+function onMove(e) {
+    if (!drag) return;
+    const pt = svgPt(e);
+    const el = elements.find(e => e.id === drag.id);
+    if (!el) return;
+    el.x = drag.ox + (pt.x - drag.sx);
+    el.y = drag.oy + (pt.y - drag.sy);
+    renderAll();
+}
+
+function onUp() { drag = null; }
+
+// --- Editor inputs ---
+document.getElementById('ed-name').addEventListener('input', function() {
+    const el = elements.find(e => e.id === selectedId);
+    if (el) { el.name = this.value; renderAll(); }
+});
+document.getElementById('ed-diam').addEventListener('input', function() {
+    const el = elements.find(e => e.id === selectedId);
+    const v = parseFloat(this.value);
+    if (el && v > 0) { el.r = v / 2 * S; renderAll(); }
+});
+document.getElementById('ed-w').addEventListener('input', function() {
+    const el = elements.find(e => e.id === selectedId);
+    const v = parseFloat(this.value);
+    if (el && v > 0) { el.w = v * S; renderAll(); }
+});
+document.getElementById('ed-h').addEventListener('input', function() {
+    const el = elements.find(e => e.id === selectedId);
+    const v = parseFloat(this.value);
+    if (el && v > 0) { el.h = v * S; renderAll(); }
+});
+document.getElementById('beds-plus').addEventListener('click', () => {
+    const el = elements.find(e => e.id === selectedId);
+    if (el && TYPES[el.type].canBed) { el.beds = (el.beds || 0) + 1; renderAll(); }
+});
+document.getElementById('beds-minus').addEventListener('click', () => {
+    const el = elements.find(e => e.id === selectedId);
+    if (el && el.beds > 0) { el.beds--; renderAll(); }
+});
+document.getElementById('del-btn').addEventListener('click', () => {
+    elements = elements.filter(e => e.id !== selectedId);
+    selectedId = null;
+    renderAll();
+});
+
+// --- Laser show controls ---
+document.getElementById('laser-toggle').addEventListener('click', function() {
+    laserOn = !laserOn;
+    this.textContent = laserOn ? 'Stopp Lasershow' : 'Start Lasershow';
+    this.classList.toggle('active', laserOn);
+    document.getElementById('dancer-section').style.display = laserOn ? '' : 'none';
+    renderAll();
+});
+document.getElementById('dancer-plus').addEventListener('click', () => { dancerCount++; document.getElementById('dancer-count').textContent = dancerCount; renderLaserShow(); });
+document.getElementById('dancer-minus').addEventListener('click', () => { if (dancerCount > 0) { dancerCount--; document.getElementById('dancer-count').textContent = dancerCount; renderLaserShow(); } });
+
+// --- Keyboard ---
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { placementType = null; selectedId = null; document.querySelectorAll('.add-btn').forEach(b => b.classList.remove('active')); document.getElementById('map-area').classList.remove('placing'); renderAll(); }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId && document.activeElement.tagName !== 'INPUT') {
+        elements = elements.filter(el => el.id !== selectedId); selectedId = null; renderAll();
+    }
+});
+
+// Initial render
+renderAll();
+</script>
+
+</body>
+</html>
